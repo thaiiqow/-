@@ -24,8 +24,8 @@ select,input{font:inherit;width:100%;padding:8px 10px;border:1.5px solid var(--i
 .chips button[aria-pressed="true"],.go{background:var(--ink);color:var(--paper)}
 .go{margin-top:16px;padding:9px 22px;border-radius:6px}
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}
-.row{display:grid;grid-template-columns:1fr 70px;gap:8px;align-items:center}
-.row span{color:var(--muted)}
+.row{display:grid;grid-template-columns:1fr 130px;gap:8px}
+small{color:var(--muted);font-size:13px}
 .sheet{display:grid;grid-template-columns:minmax(150px,.7fr) 1.6fr;grid-template-rows:auto 1fr;gap:0 18px}
 .given{padding-bottom:10px;border-bottom:2px solid var(--ink)}
 .find{padding-top:10px}
@@ -41,7 +41,7 @@ a{color:var(--ink)}
 <body>
 <main>
 <h1>Решатель задач</h1>
-<p class="sub">Выберите тему и закон, отметьте, что найти, введите известные величины (в СИ). <a href="index.html">Готовые задачи</a></p>
+<p class="sub">Выберите тему и закон, отметьте, что найти, введите известные величины в любых единицах: переведу в СИ сам. <a href="index.html">Готовые задачи</a></p>
 
 <div class="panel">
   <label for="topic">Тема</label><select id="topic"></select>
@@ -56,108 +56,128 @@ a{color:var(--ink)}
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
 <script>
-/* ===== БАЗА ФОРМУЛ =====
-   vars: id -> {t: символ в TeX, n: название, u: единица (СИ), d: значение по умолчанию (необязательно)}
-   solve: что найти -> {e: выражение в TeX (величины как @id@), f: функция расчёта} */
-const LAWS = [
- {topic:"Механика", name:"Равномерное движение", eq:"s=vt",
-  vars:{s:{t:"s",n:"путь",u:"м"},v:{t:"v",n:"скорость",u:"м/с"},t:{t:"t",n:"время",u:"с"}},
-  solve:{s:{e:"@v@\\cdot @t@",f:x=>x.v*x.t},v:{e:"\\frac{@s@}{@t@}",f:x=>x.s/x.t},t:{e:"\\frac{@s@}{@v@}",f:x=>x.s/x.v}}},
- {topic:"Механика", name:"Скорость при равноускоренном движении", eq:"v=v_0+at",
-  vars:{v:{t:"v",n:"конечная скорость",u:"м/с"},v0:{t:"v_0",n:"начальная скорость",u:"м/с",d:"0"},a:{t:"a",n:"ускорение",u:"м/с²"},t:{t:"t",n:"время",u:"с"}},
-  solve:{v:{e:"@v0@+@a@\\cdot @t@",f:x=>x.v0+x.a*x.t},v0:{e:"@v@-@a@\\cdot @t@",f:x=>x.v-x.a*x.t},
-         a:{e:"\\frac{@v@-@v0@}{@t@}",f:x=>(x.v-x.v0)/x.t},t:{e:"\\frac{@v@-@v0@}{@a@}",f:x=>(x.v-x.v0)/x.a}}},
- {topic:"Механика", name:"Свободное падение", eq:"h=\\frac{gt^2}{2}",
-  vars:{h:{t:"h",n:"высота",u:"м"},g:{t:"g",n:"ускорение свободного падения",u:"м/с²",d:"9.8"},t:{t:"t",n:"время",u:"с"}},
-  solve:{h:{e:"\\frac{@g@\\cdot @t@^2}{2}",f:x=>x.g*x.t*x.t/2},t:{e:"\\sqrt{\\frac{2@h@}{@g@}}",f:x=>Math.sqrt(2*x.h/x.g)},g:{e:"\\frac{2@h@}{@t@^2}",f:x=>2*x.h/(x.t*x.t)}}},
- {topic:"Механика", name:"Второй закон Ньютона", eq:"F=ma",
-  vars:{F:{t:"F",n:"сила",u:"Н"},m:{t:"m",n:"масса",u:"кг"},a:{t:"a",n:"ускорение",u:"м/с²"}},
-  solve:{F:{e:"@m@\\cdot @a@",f:x=>x.m*x.a},m:{e:"\\frac{@F@}{@a@}",f:x=>x.F/x.a},a:{e:"\\frac{@F@}{@m@}",f:x=>x.F/x.m}}},
- {topic:"Механика", name:"Кинетическая энергия", eq:"E=\\frac{mv^2}{2}",
-  vars:{E:{t:"E",n:"энергия",u:"Дж"},m:{t:"m",n:"масса",u:"кг"},v:{t:"v",n:"скорость",u:"м/с"}},
-  solve:{E:{e:"\\frac{@m@\\cdot @v@^2}{2}",f:x=>x.m*x.v*x.v/2},m:{e:"\\frac{2@E@}{@v@^2}",f:x=>2*x.E/(x.v*x.v)},v:{e:"\\sqrt{\\frac{2@E@}{@m@}}",f:x=>Math.sqrt(2*x.E/x.m)}}},
- {topic:"Механика", name:"Работа силы", eq:"A=Fs",
-  vars:{A:{t:"A",n:"работа",u:"Дж"},F:{t:"F",n:"сила",u:"Н"},s:{t:"s",n:"перемещение",u:"м"}},
-  solve:{A:{e:"@F@\\cdot @s@",f:x=>x.F*x.s},F:{e:"\\frac{@A@}{@s@}",f:x=>x.A/x.s},s:{e:"\\frac{@A@}{@F@}",f:x=>x.A/x.F}}},
- {topic:"Механика", name:"Плотность", eq:"\\rho=\\frac{m}{V}",
-  vars:{r:{t:"\\rho",n:"плотность",u:"кг/м³"},m:{t:"m",n:"масса",u:"кг"},V:{t:"V",n:"объём",u:"м³"}},
-  solve:{r:{e:"\\frac{@m@}{@V@}",f:x=>x.m/x.V},m:{e:"@r@\\cdot @V@",f:x=>x.r*x.V},V:{e:"\\frac{@m@}{@r@}",f:x=>x.m/x.r}}},
- {topic:"Механика", name:"Давление", eq:"p=\\frac{F}{S}",
-  vars:{p:{t:"p",n:"давление",u:"Па"},F:{t:"F",n:"сила",u:"Н"},S:{t:"S",n:"площадь",u:"м²"}},
-  solve:{p:{e:"\\frac{@F@}{@S@}",f:x=>x.F/x.S},F:{e:"@p@\\cdot @S@",f:x=>x.p*x.S},S:{e:"\\frac{@F@}{@p@}",f:x=>x.F/x.p}}},
- {topic:"Тепловые явления", name:"Количество теплоты при нагревании", eq:"Q=cm\\Delta T",
-  vars:{Q:{t:"Q",n:"теплота",u:"Дж"},c:{t:"c",n:"удельная теплоёмкость",u:"Дж/(кг·°C)",d:"4200"},m:{t:"m",n:"масса",u:"кг"},dT:{t:"\\Delta T",n:"изменение температуры",u:"°C"}},
-  solve:{Q:{e:"@c@\\cdot @m@\\cdot @dT@",f:x=>x.c*x.m*x.dT},m:{e:"\\frac{@Q@}{@c@\\cdot @dT@}",f:x=>x.Q/(x.c*x.dT)},
-         dT:{e:"\\frac{@Q@}{@c@\\cdot @m@}",f:x=>x.Q/(x.c*x.m)},c:{e:"\\frac{@Q@}{@m@\\cdot @dT@}",f:x=>x.Q/(x.m*x.dT)}}},
- {topic:"Электричество", name:"Закон Ома для участка цепи", eq:"I=\\frac{U}{R}",
-  vars:{I:{t:"I",n:"сила тока",u:"А"},U:{t:"U",n:"напряжение",u:"В"},R:{t:"R",n:"сопротивление",u:"Ом"}},
-  solve:{I:{e:"\\frac{@U@}{@R@}",f:x=>x.U/x.R},U:{e:"@I@\\cdot @R@",f:x=>x.I*x.R},R:{e:"\\frac{@U@}{@I@}",f:x=>x.U/x.I}}},
- {topic:"Электричество", name:"Мощность тока", eq:"P=UI",
-  vars:{P:{t:"P",n:"мощность",u:"Вт"},U:{t:"U",n:"напряжение",u:"В"},I:{t:"I",n:"сила тока",u:"А"}},
-  solve:{P:{e:"@U@\\cdot @I@",f:x=>x.U*x.I},U:{e:"\\frac{@P@}{@I@}",f:x=>x.P/x.I},I:{e:"\\frac{@P@}{@U@}",f:x=>x.P/x.U}}}
-];
+/* ===== ЕДИНИЦЫ: [название, множитель к СИ, сдвиг] ===== */
+const D={
+len:[["мм",1e-3],["см",1e-2],["м",1],["км",1e3]],
+mass:[["мг",1e-6],["г",1e-3],["кг",1],["т",1e3]],
+time:[["с",1],["мин",60],["ч",3600]],
+t:[["°C",1],["K",1,-273]],
+T:[["K",1],["°C",1,273]],
+dT:[["K",1],["°C",1]],
+E:[["Дж",1],["кДж",1e3],["МДж",1e6]],
+area:[["см²",1e-4],["м²",1]],
+F:[["мН",1e-3],["Н",1],["кН",1e3]],
+p:[["Па",1],["кПа",1e3],["МПа",1e6]],
+c:[["Дж/(кг·°C)",1],["кДж/(кг·°C)",1e3]],
+q:[["Дж/кг",1],["кДж/кг",1e3],["МДж/кг",1e6]],
+dens:[["кг/м³",1],["г/м³",1e-3],["г/см³",1e3]],
+P:[["Вт",1],["кВт",1e3]],
+sig:[["Н/м",1],["мН/м",1e-3]],
+kap:[["Вт/(м·K)",1]],
+pc:[["%",1]],ang:[["°",1]],acc:[["м/с²",1]],nu:[["моль",1]],R:[["Дж/(моль·K)",1]]};
 
+/* ===== ВЕЛИЧИНЫ: id -> [символ TeX, название, тип единиц, значение по умолчанию] ===== */
+const V={
+Q:["Q","количество теплоты","E"],U:["U","внутренняя энергия","E"],Ek:["E_\\text{к}","кинетическая энергия","E"],
+Ep:["E_\\text{п}","потенциальная энергия","E"],A:["A","работа","E"],dU:["\\Delta U","изменение внутр. энергии","E"],
+m:["m","масса","mass"],m1:["m_1","масса 1","mass"],m2:["m_2","масса 2","mass"],mf:["m_\\text{т}","масса топлива","mass"],
+c:["c","удельная теплоёмкость","c"],c1:["c_1","удельная теплоёмкость 1","c"],c2:["c_2","удельная теплоёмкость 2","c"],
+t:["t","температура","t"],t1:["t_1","начальная температура","t"],t2:["t_2","конечная температура","t"],
+tf:["t_\\text{к}","температура равновесия","t"],tp:["t_\\text{пл}","температура плавления","t"],
+T:["T","абсолютная температура","T"],dT:["\\Delta T","разность температур","dT"],
+L:["L","уд. теплота парообразования","q"],lam:["\\lambda","уд. теплота плавления","q"],q:["q","уд. теплота сгорания","q"],
+eta:["\\eta","КПД","pc"],phi:["\\varphi","относительная влажность","pc"],
+rho:["\\rho","плотность / абс. влажность","dens"],rhoN:["\\rho_\\text{н}","плотность насыщ. пара","dens"],
+p:["p","давление пара","p"],pn:["p_\\text{н}","давление насыщ. пара","p"],
+kap:["\\kappa","теплопроводность","kap"],S:["S","площадь","area"],d:["d","толщина","len"],tau:["\\tau","время","time"],
+P:["P","мощность","P"],sig:["\\sigma","поверхностное натяжение","sig"],F:["F","сила","F"],l:["l","длина","len"],
+h:["h","высота","len"],r:["r","радиус","len"],theta:["\\theta","краевой угол","ang"],
+g:["g","ускорение свободного падения","acc","9.8"],nu:["\\nu","количество вещества","nu"],R:["R","газовая постоянная","R","8.31"]};
+
+/* ===== ЗАКОНЫ: [тема, название, уравнение, {что найти: выражение}] ===== */
+const LAWS=[
+["Температура и равновесие","Шкала Кельвина","T=t+273",{T:"t+273",t:"T-273"}],
+["Температура и равновесие","Тепловой баланс (теплоизолированная система)","c1*m1*(tf-t1)=c2*m2*(t2-tf)",
+ {tf:"(c1*m1*t1+c2*m2*t2)/(c1*m1+c2*m2)",m2:"c1*m1*(tf-t1)/(c2*(t2-tf))",m1:"c2*m2*(t2-tf)/(c1*(tf-t1))"}],
+["Внутренняя энергия","Кинетическая + потенциальная","U=Ek+Ep",{U:"Ek+Ep",Ek:"U-Ep",Ep:"U-Ek"}],
+["Внутренняя энергия","Одноатомный идеальный газ","U=3/2*nu*R*T",{U:"3/2*nu*R*T",T:"2*U/(3*nu*R)",nu:"2*U/(3*R*T)"}],
+["Внутренняя энергия","Первый закон термодинамики","dU=Q+A",{dU:"Q+A",Q:"dU-A",A:"dU-Q"}],
+["Количество теплоты","Нагревание и охлаждение","Q=c*m*(t2-t1)",{Q:"c*m*(t2-t1)",m:"Q/(c*(t2-t1))",c:"Q/(m*(t2-t1))",t2:"Q/(c*m)+t1"}],
+["Теплопередача","Теплопроводность","Q=kap*S*dT*tau/d",{Q:"kap*S*dT*tau/d",d:"kap*S*dT*tau/Q",kap:"Q*d/(S*dT*tau)"}],
+["Теплопередача","Мощность теплопередачи","P=Q/tau",{P:"Q/tau",Q:"P*tau",tau:"Q/P"}],
+["Энергия топлива","Теплота сгорания топлива","Q=q*mf",{Q:"q*mf",mf:"Q/q",q:"Q/mf"}],
+["Энергия топлива","КПД нагревателя","eta=100*c*m*(t2-t1)/(q*mf)",{eta:"100*c*m*(t2-t1)/(q*mf)",mf:"100*c*m*(t2-t1)/(q*eta)"}],
+["Плавление и отвердевание","Плавление и отвердевание","Q=lam*m",{Q:"lam*m",m:"Q/lam",lam:"Q/m"}],
+["Плавление и отвердевание","Нагрев до плавления и плавление","Q=m*(c*(tp-t1)+lam)",{Q:"m*(c*(tp-t1)+lam)",m:"Q/(c*(tp-t1)+lam)"}],
+["Парообразование и кипение","Парообразование и конденсация","Q=L*m",{Q:"L*m",m:"Q/L",L:"Q/m"}],
+["Парообразование и кипение","Нагрев до кипения и испарение","Q=c*m*(t2-t1)+L*m",{Q:"c*m*(t2-t1)+L*m",m:"Q/(c*(t2-t1)+L)"}],
+["Влажность","По плотности пара","phi=100*rho/rhoN",{phi:"100*rho/rhoN",rho:"phi*rhoN/100",rhoN:"100*rho/phi"}],
+["Влажность","По давлению пара","phi=100*p/pn",{phi:"100*p/pn",p:"phi*pn/100",pn:"100*p/phi"}],
+["Поверхностное натяжение","Сила поверхностного натяжения","sig=F/l",{sig:"F/l",F:"sig*l",l:"F/sig"}],
+["Поверхностное натяжение","Капиллярный подъём (смачивание)","h=2*sig*cos(theta)/(rho*g*r)",
+ {h:"2*sig*cos(theta)/(rho*g*r)",r:"2*sig*cos(theta)/(rho*g*h)",sig:"rho*g*h*r/(2*cos(theta))",theta:"acos(rho*g*h*r/(2*sig))"}]
+].map(([t,n,e,s])=>({t,n,e,s}));
+
+/* ===== РАЗБОР ВЫРАЖЕНИЙ: одна запись даёт и формулу TeX, и расчёт ===== */
+const FN=new Set(["sqrt","cos","acos"]);
+function parse(s){const T=s.match(/[A-Za-z_]\w*|\d+\.?\d*|[-+*/^()]/g);let i=0;
+ const A=()=>{const t=T[i++];
+  if(t==="("){const a=E();i++;return{k:"p",a}}
+  if(FN.has(t)&&T[i]==="("){i++;const a=E();i++;return{k:"f",f:t,a}}
+  return /^\d/.test(t)?{k:"n",v:t}:{k:"v",id:t}};
+ const P=()=>{const l=A();return T[i]==="^"?(i++,{k:"b",o:"^",l,r:P()}):l};
+ const M=()=>{let l=P();while(T[i]==="*"||T[i]==="/"){const o=T[i++];l={k:"b",o,l,r:P()}}return l};
+ const E=()=>{let l=M();while(T[i]==="+"||T[i]==="-"){const o=T[i++];l={k:"b",o,l,r:M()}}return l};
+ return E()}
+const ev=(n,x)=>{switch(n.k){case"n":return+n.v;case"v":return x[n.id];case"p":return ev(n.a,x);
+ case"f":{const a=ev(n.a,x);return n.f==="sqrt"?Math.sqrt(a):n.f==="cos"?Math.cos(a*Math.PI/180):Math.acos(a)*180/Math.PI}
+ case"b":{const l=ev(n.l,x),r=ev(n.r,x);return n.o==="+"?l+r:n.o==="-"?l-r:n.o==="*"?l*r:n.o==="/"?l/r:Math.pow(l,r)}}};
+const num=n=>{if(n===0)return"0";const a=Math.abs(n);let s;
+ if(a>=1e6||a<1e-3){const e=Math.floor(Math.log10(a));s=String(+(n/10**e).toPrecision(4))+"\\cdot 10^{"+e+"}"}
+ else s=String(+n.toPrecision(4));return s.replace(".","{,}")};
+const val=n=>n<0?`\\left(${num(n)}\\right)`:num(n);
+const tx=(n,x,top)=>{switch(n.k){
+ case"n":return n.v.replace(".","{,}");
+ case"v":return x?val(x[n.id]):V[n.id][0];
+ case"p":return top?tx(n.a,x):`\\left(${tx(n.a,x)}\\right)`;
+ case"f":return n.f==="sqrt"?`\\sqrt{${tx(n.a,x,1)}}`:`\\${n.f==="acos"?"arccos":n.f}\\left(${tx(n.a,x,1)}\\right)`;
+ case"b":if(n.o==="/")return`\\frac{${tx(n.l,x,1)}}{${tx(n.r,x,1)}}`;
+  if(n.o==="^")return`{${tx(n.l,x)}}^{${tx(n.r,x,1)}}`;
+  return tx(n.l,x)+(n.o==="*"?"\\cdot ":n.o)+tx(n.r,x)}};
+
+/* ===== ИНТЕРФЕЙС ===== */
 const $=id=>document.getElementById(id);
-let law=null, target=null;
-const topics=[...new Set(LAWS.map(l=>l.topic))];
-$("topic").innerHTML=topics.map(t=>`<option>${t}</option>`).join("");
-
-function fillLaws(){
-  const ls=LAWS.filter(l=>l.topic===$("topic").value);
-  $("law").innerHTML=ls.map(l=>`<option value="${LAWS.indexOf(l)}">${l.name}</option>`).join("");
-  pickLaw();
-}
-function pickLaw(){
-  law=LAWS[$("law").value]; target=Object.keys(law.vars)[0]; drawTarget(); drawFields(); $("result").innerHTML="";
-}
-function drawTarget(){
-  $("target").innerHTML="";
-  Object.entries(law.vars).forEach(([id,v])=>{
-    const b=document.createElement("button"); b.type="button"; b.textContent=v.n;
-    b.setAttribute("aria-pressed",id===target);
-    b.onclick=()=>{target=id;drawTarget();drawFields();$("result").innerHTML="";};
-    $("target").appendChild(b);
-  });
-}
-function drawFields(){
-  $("fields").innerHTML=Object.entries(law.vars).filter(([id])=>id!==target).map(([id,v])=>
-   `<label for="f_${id}">${v.n}</label><div class="row"><input id="f_${id}" inputmode="decimal" value="${v.d||""}" placeholder="введите число"><span>${v.u}</span></div>`).join("");
-}
-
-const fmt=n=>String(Number(n.toPrecision(4))).replace("e+","\\cdot 10^{").replace(/e-/,"\\cdot 10^{-")+(/e/.test(String(Number(n.toPrecision(4))))?"}":"");
-const tex=n=>fmt(n).replace(".","{,}");
-const val=n=>n<0?`(${tex(n)})`:tex(n);
-const unit=u=>`\\text{ ${u.replace(/\u00b2/g,"$^2$").replace(/\u00b3/g,"$^3$")}}`;
-
+const base=a=>a.find(u=>u[1]===1&&!u[2]);
+const ut=u=>`\\text{${u.replace(/²/g,"}^2\\text{").replace(/³/g,"}^3\\text{").replace(/°/g,"}^\\circ\\text{").replace(/·/g,"}\\cdot\\text{").replace(/%/g,"}\\%\\text{")}}`;
+const render=el=>window.renderMathInElement&&renderMathInElement(el,{delimiters:[{left:"$$",right:"$$",display:true},{left:"$",right:"$",display:false}],throwOnError:false});
+LAWS.forEach(l=>{l.ids=[...new Set(l.e.match(/[A-Za-z_]\w*/g))].filter(i=>!FN.has(i));l.ast={};for(const k in l.s)l.ast[k]=parse(l.s[k])});
+let law,tg;
+$("topic").innerHTML=[...new Set(LAWS.map(l=>l.t))].map(t=>`<option>${t}</option>`).join("");
+function fillLaws(){$("law").innerHTML=LAWS.map((l,i)=>l.t===$("topic").value?`<option value="${i}">${l.n}</option>`:"").join("");pick()}
+function pick(){law=LAWS[$("law").value];tg=Object.keys(law.s)[0];draw()}
+function draw(){
+ $("target").innerHTML=Object.keys(law.s).map(id=>`<button type="button" data-id="${id}" aria-pressed="${id===tg}">$${V[id][0]}$ <small>${V[id][1]}</small></button>`).join("");
+ $("target").querySelectorAll("button").forEach(b=>b.onclick=()=>{tg=b.dataset.id;draw()});
+ $("fields").innerHTML=law.ids.filter(i=>i!==tg).map(id=>{const v=V[id],us=D[v[2]],b=us.indexOf(base(us));
+  return `<label for="f_${id}">$${v[0]}$ <small>${v[1]}</small></label><div class="row"><input id="f_${id}" inputmode="decimal" value="${v[3]||""}" placeholder="число"><select id="u_${id}" aria-label="единица">${us.map((u,j)=>`<option value="${j}"${j===b?" selected":""}>${u[0]}</option>`).join("")}</select></div>`}).join("");
+ $("result").innerHTML="";render($("target"));render($("fields"))}
+function out(h){$("result").innerHTML=h;render($("result"))}
 function solve(){
-  const x={}, given=[]; let bad=null;
-  for(const [id,v] of Object.entries(law.vars)){
-    if(id===target) continue;
-    const raw=$("f_"+id).value.trim().replace(",",".");
-    const n=parseFloat(raw);
-    if(raw===""||isNaN(n)){bad=`Введите число: ${v.n}.`;break;}
-    x[id]=n; given.push(`$${v.t} = ${tex(n)}\\text{ ${v.u}}$`);
-  }
-  if(bad){$("result").innerHTML=`<div class="out"><p class="err">${bad}</p></div>`;return;}
-  const s=law.solve[target], res=s.f(x), T=law.vars[target];
-  if(!isFinite(res)){$("result").innerHTML=`<div class="out"><p class="err">Ошибка: деление на ноль или корень из отрицательного числа. Проверьте данные.</p></div>`;return;}
-  const sym=s.e.replace(/@(\w+)@/g,(_,k)=>law.vars[k].t);
-  const sub=s.e.replace(/@(\w+)@/g,(_,k)=>val(x[k]));
-  const u=T.u.replace(/²/g,"^2").replace(/³/g,"^3");
-  $("result").innerHTML=`<div class="out"><div class="sheet">
-   <section class="given"><h3>Дано:</h3><ul>${given.map(g=>`<li>${g}</li>`).join("")}</ul></section>
-   <section class="find"><h3>Найти:</h3><div>$${T.t}$ — ?</div></section>
-   <section class="solution"><h3>Решение:</h3>
-     <p>Закон: $$${law.eq}$$</p>
-     <p>Выражаем $${T.t}$:</p>$$${T.t}=${sym}$$
-     <p>Подставляем:</p>$$${T.t}=${sub}=${tex(res)}\\text{ ${u.replace(/\^2/g,"}^2\\text{").replace(/\^3/g,"}^3\\text{")}}$$
-     <p class="answer">Ответ: $${T.t} = ${tex(res)}\\text{ ${T.u}}$</p>
-   </section></div></div>`;
-  renderMathInElement($("result"),{delimiters:[{left:"$$",right:"$$",display:true},{left:"$",right:"$",display:false}],throwOnError:false});
-}
-
-$("topic").onchange=fillLaws; $("law").onchange=pickLaw; $("go").onclick=solve;
-fillLaws();
+ const x={},gv=[];
+ for(const id of law.ids){if(id===tg)continue;
+  const v=V[id],raw=$("f_"+id).value.trim().replace(",","."),n=parseFloat(raw),us=D[v[2]],u=us[$("u_"+id).value];
+  if(raw===""||isNaN(n))return out(`<div class="out"><p class="err">Введите число: $${v[0]}$</p></div>`);
+  const si=n*u[1]+(u[2]||0),b=base(us);x[id]=si;
+  gv.push(`$${v[0]} = ${num(n)}\\,${ut(u[0])}${u===b?"":` = ${num(si)}\\,${ut(b[0])}`}$`)}
+ const a=law.ast[tg],r=ev(a,x),T=V[tg],ub=ut(base(D[T[2]])[0]);
+ if(!isFinite(r))return out(`<div class="out"><p class="err">Нельзя вычислить: проверьте данные (деление на 0, корень или arccos вне области).</p></div>`);
+ const sy=T[0],ex=tx(a,null,1),g=law.e.split("=").map(p=>tx(parse(p),null,1)).join("=");
+ out(`<div class="out"><div class="sheet"><section class="given"><h3>Дано:</h3><ul>${gv.map(s=>`<li>${s}</li>`).join("")}</ul></section>
+ <section class="find"><h3>Найти:</h3>$${sy}$ — ?</section>
+ <section class="solution"><h3>Решение:</h3>${g===sy+"="+ex?"":`<div>$$${g}$$</div>`}<div>$$${sy}=${ex}$$</div><div>$$${sy}=${tx(a,x,1)}=${num(r)}\\,${ub}$$</div>
+ <p class="answer">$${sy} = ${num(r)}\\,${ub}$</p></section></div></div>`)}
+$("topic").onchange=fillLaws;$("law").onchange=pick;$("go").onclick=solve;
+fillLaws();addEventListener("load",()=>{render($("target"));render($("fields"))});
 </script>
 </body>
 </html>
