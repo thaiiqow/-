@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Решатель задач по физике</title>
+<link href="https://fonts.googleapis.com/css2?family=Neucha&family=PT+Serif:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+:root{--paper:#fbfcff;--grid:#d3e3f5;--ink:#1d3a8f;--text:#1c2230;--muted:#5b6678;--red:#d6453d;--chip:#eaf1fb}
+@media (prefers-color-scheme:dark){:root{--paper:#141a26;--grid:#232d40;--ink:#8fb0ff;--text:#e6eaf2;--muted:#93a0b5;--red:#ff7a70;--chip:#1d2639}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--text);font:17px/1.6 "PT Serif",Georgia,serif;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+main{max-width:860px;margin:0 auto;padding:28px 16px 64px}
+h1{font:400 clamp(30px,6vw,44px)/1.1 Neucha,cursive;color:var(--ink);margin:0 0 6px}
+h3{font:400 21px Neucha,cursive;color:var(--ink);margin:0 0 6px}
+p.sub{margin:0 0 20px;color:var(--muted)}
+.panel,.out{background:var(--paper);border:1.5px solid var(--ink);border-left:6px solid var(--red);padding:16px 20px;margin-bottom:20px;box-shadow:4px 4px 0 var(--grid)}
+label{display:block;font-size:15px;color:var(--muted);margin:10px 0 4px}
+select,input{font:inherit;width:100%;padding:8px 10px;border:1.5px solid var(--ink);background:var(--chip);color:var(--text);border-radius:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button,.go{font:inherit;font-size:16px;border:1.5px solid var(--ink);background:var(--chip);color:var(--ink);padding:5px 14px;border-radius:999px;cursor:pointer}
+.chips button[aria-pressed="true"],.go{background:var(--ink);color:var(--paper)}
+.go{margin-top:16px;padding:9px 22px;border-radius:6px}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:grid;grid-template-columns:1fr 70px;gap:8px;align-items:center}
+.row span{color:var(--muted)}
+.sheet{display:grid;grid-template-columns:minmax(150px,.7fr) 1.6fr;grid-template-rows:auto 1fr;gap:0 18px}
+.given{padding-bottom:10px;border-bottom:2px solid var(--ink)}
+.find{padding-top:10px}
+.solution{grid-column:2;grid-row:1 / span 2;border-left:2px solid var(--ink);padding-left:18px}
+.given ul{list-style:none;margin:0;padding:0}
+.answer{margin:12px 0 0;padding:8px 12px;border:2px solid var(--red);display:inline-block;font-weight:700}
+.err{color:var(--red);font-weight:700}
+.katex-display{margin:.6em 0;overflow-x:auto;overflow-y:hidden}
+a{color:var(--ink)}
+@media (max-width:600px){.sheet{display:block}.solution{border-left:0;padding-left:0;border-top:2px solid var(--red);padding-top:10px;margin-top:10px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Решатель задач</h1>
+<p class="sub">Выберите тему и закон, отметьте, что найти, введите известные величины (в СИ). <a href="index.html">Готовые задачи</a></p>
+
+<div class="panel">
+  <label for="topic">Тема</label><select id="topic"></select>
+  <label for="law">Закон</label><select id="law"></select>
+  <label>Найти</label><div class="chips" id="target"></div>
+  <div id="fields"></div>
+  <button class="go" id="go" type="button">Решить</button>
+</div>
+<div id="result"></div>
+</main>
+
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+/* ===== БАЗА ФОРМУЛ =====
+   vars: id -> {t: символ в TeX, n: название, u: единица (СИ), d: значение по умолчанию (необязательно)}
+   solve: что найти -> {e: выражение в TeX (величины как @id@), f: функция расчёта} */
+const LAWS = [
+ {topic:"Механика", name:"Равномерное движение", eq:"s=vt",
+  vars:{s:{t:"s",n:"путь",u:"м"},v:{t:"v",n:"скорость",u:"м/с"},t:{t:"t",n:"время",u:"с"}},
+  solve:{s:{e:"@v@\\cdot @t@",f:x=>x.v*x.t},v:{e:"\\frac{@s@}{@t@}",f:x=>x.s/x.t},t:{e:"\\frac{@s@}{@v@}",f:x=>x.s/x.v}}},
+ {topic:"Механика", name:"Скорость при равноускоренном движении", eq:"v=v_0+at",
+  vars:{v:{t:"v",n:"конечная скорость",u:"м/с"},v0:{t:"v_0",n:"начальная скорость",u:"м/с",d:"0"},a:{t:"a",n:"ускорение",u:"м/с²"},t:{t:"t",n:"время",u:"с"}},
+  solve:{v:{e:"@v0@+@a@\\cdot @t@",f:x=>x.v0+x.a*x.t},v0:{e:"@v@-@a@\\cdot @t@",f:x=>x.v-x.a*x.t},
+         a:{e:"\\frac{@v@-@v0@}{@t@}",f:x=>(x.v-x.v0)/x.t},t:{e:"\\frac{@v@-@v0@}{@a@}",f:x=>(x.v-x.v0)/x.a}}},
+ {topic:"Механика", name:"Свободное падение", eq:"h=\\frac{gt^2}{2}",
+  vars:{h:{t:"h",n:"высота",u:"м"},g:{t:"g",n:"ускорение свободного падения",u:"м/с²",d:"9.8"},t:{t:"t",n:"время",u:"с"}},
+  solve:{h:{e:"\\frac{@g@\\cdot @t@^2}{2}",f:x=>x.g*x.t*x.t/2},t:{e:"\\sqrt{\\frac{2@h@}{@g@}}",f:x=>Math.sqrt(2*x.h/x.g)},g:{e:"\\frac{2@h@}{@t@^2}",f:x=>2*x.h/(x.t*x.t)}}},
+ {topic:"Механика", name:"Второй закон Ньютона", eq:"F=ma",
+  vars:{F:{t:"F",n:"сила",u:"Н"},m:{t:"m",n:"масса",u:"кг"},a:{t:"a",n:"ускорение",u:"м/с²"}},
+  solve:{F:{e:"@m@\\cdot @a@",f:x=>x.m*x.a},m:{e:"\\frac{@F@}{@a@}",f:x=>x.F/x.a},a:{e:"\\frac{@F@}{@m@}",f:x=>x.F/x.m}}},
+ {topic:"Механика", name:"Кинетическая энергия", eq:"E=\\frac{mv^2}{2}",
+  vars:{E:{t:"E",n:"энергия",u:"Дж"},m:{t:"m",n:"масса",u:"кг"},v:{t:"v",n:"скорость",u:"м/с"}},
+  solve:{E:{e:"\\frac{@m@\\cdot @v@^2}{2}",f:x=>x.m*x.v*x.v/2},m:{e:"\\frac{2@E@}{@v@^2}",f:x=>2*x.E/(x.v*x.v)},v:{e:"\\sqrt{\\frac{2@E@}{@m@}}",f:x=>Math.sqrt(2*x.E/x.m)}}},
+ {topic:"Механика", name:"Работа силы", eq:"A=Fs",
+  vars:{A:{t:"A",n:"работа",u:"Дж"},F:{t:"F",n:"сила",u:"Н"},s:{t:"s",n:"перемещение",u:"м"}},
+  solve:{A:{e:"@F@\\cdot @s@",f:x=>x.F*x.s},F:{e:"\\frac{@A@}{@s@}",f:x=>x.A/x.s},s:{e:"\\frac{@A@}{@F@}",f:x=>x.A/x.F}}},
+ {topic:"Механика", name:"Плотность", eq:"\\rho=\\frac{m}{V}",
+  vars:{r:{t:"\\rho",n:"плотность",u:"кг/м³"},m:{t:"m",n:"масса",u:"кг"},V:{t:"V",n:"объём",u:"м³"}},
+  solve:{r:{e:"\\frac{@m@}{@V@}",f:x=>x.m/x.V},m:{e:"@r@\\cdot @V@",f:x=>x.r*x.V},V:{e:"\\frac{@m@}{@r@}",f:x=>x.m/x.r}}},
+ {topic:"Механика", name:"Давление", eq:"p=\\frac{F}{S}",
+  vars:{p:{t:"p",n:"давление",u:"Па"},F:{t:"F",n:"сила",u:"Н"},S:{t:"S",n:"площадь",u:"м²"}},
+  solve:{p:{e:"\\frac{@F@}{@S@}",f:x=>x.F/x.S},F:{e:"@p@\\cdot @S@",f:x=>x.p*x.S},S:{e:"\\frac{@F@}{@p@}",f:x=>x.F/x.p}}},
+ {topic:"Тепловые явления", name:"Количество теплоты при нагревании", eq:"Q=cm\\Delta T",
+  vars:{Q:{t:"Q",n:"теплота",u:"Дж"},c:{t:"c",n:"удельная теплоёмкость",u:"Дж/(кг·°C)",d:"4200"},m:{t:"m",n:"масса",u:"кг"},dT:{t:"\\Delta T",n:"изменение температуры",u:"°C"}},
+  solve:{Q:{e:"@c@\\cdot @m@\\cdot @dT@",f:x=>x.c*x.m*x.dT},m:{e:"\\frac{@Q@}{@c@\\cdot @dT@}",f:x=>x.Q/(x.c*x.dT)},
+         dT:{e:"\\frac{@Q@}{@c@\\cdot @m@}",f:x=>x.Q/(x.c*x.m)},c:{e:"\\frac{@Q@}{@m@\\cdot @dT@}",f:x=>x.Q/(x.m*x.dT)}}},
+ {topic:"Электричество", name:"Закон Ома для участка цепи", eq:"I=\\frac{U}{R}",
+  vars:{I:{t:"I",n:"сила тока",u:"А"},U:{t:"U",n:"напряжение",u:"В"},R:{t:"R",n:"сопротивление",u:"Ом"}},
+  solve:{I:{e:"\\frac{@U@}{@R@}",f:x=>x.U/x.R},U:{e:"@I@\\cdot @R@",f:x=>x.I*x.R},R:{e:"\\frac{@U@}{@I@}",f:x=>x.U/x.I}}},
+ {topic:"Электричество", name:"Мощность тока", eq:"P=UI",
+  vars:{P:{t:"P",n:"мощность",u:"Вт"},U:{t:"U",n:"напряжение",u:"В"},I:{t:"I",n:"сила тока",u:"А"}},
+  solve:{P:{e:"@U@\\cdot @I@",f:x=>x.U*x.I},U:{e:"\\frac{@P@}{@I@}",f:x=>x.P/x.I},I:{e:"\\frac{@P@}{@U@}",f:x=>x.P/x.U}}}
+];
+
+const $=id=>document.getElementById(id);
+let law=null, target=null;
+const topics=[...new Set(LAWS.map(l=>l.topic))];
+$("topic").innerHTML=topics.map(t=>`<option>${t}</option>`).join("");
+
+function fillLaws(){
+  const ls=LAWS.filter(l=>l.topic===$("topic").value);
+  $("law").innerHTML=ls.map(l=>`<option value="${LAWS.indexOf(l)}">${l.name}</option>`).join("");
+  pickLaw();
+}
+function pickLaw(){
+  law=LAWS[$("law").value]; target=Object.keys(law.vars)[0]; drawTarget(); drawFields(); $("result").innerHTML="";
+}
+function drawTarget(){
+  $("target").innerHTML="";
+  Object.entries(law.vars).forEach(([id,v])=>{
+    const b=document.createElement("button"); b.type="button"; b.textContent=v.n;
+    b.setAttribute("aria-pressed",id===target);
+    b.onclick=()=>{target=id;drawTarget();drawFields();$("result").innerHTML="";};
+    $("target").appendChild(b);
+  });
+}
+function drawFields(){
+  $("fields").innerHTML=Object.entries(law.vars).filter(([id])=>id!==target).map(([id,v])=>
+   `<label for="f_${id}">${v.n}</label><div class="row"><input id="f_${id}" inputmode="decimal" value="${v.d||""}" placeholder="введите число"><span>${v.u}</span></div>`).join("");
+}
+
+const fmt=n=>String(Number(n.toPrecision(4))).replace("e+","\\cdot 10^{").replace(/e-/,"\\cdot 10^{-")+(/e/.test(String(Number(n.toPrecision(4))))?"}":"");
+const tex=n=>fmt(n).replace(".","{,}");
+const val=n=>n<0?`(${tex(n)})`:tex(n);
+const unit=u=>`\\text{ ${u.replace(/\u00b2/g,"$^2$").replace(/\u00b3/g,"$^3$")}}`;
+
+function solve(){
+  const x={}, given=[]; let bad=null;
+  for(const [id,v] of Object.entries(law.vars)){
+    if(id===target) continue;
+    const raw=$("f_"+id).value.trim().replace(",",".");
+    const n=parseFloat(raw);
+    if(raw===""||isNaN(n)){bad=`Введите число: ${v.n}.`;break;}
+    x[id]=n; given.push(`$${v.t} = ${tex(n)}\\text{ ${v.u}}$`);
+  }
+  if(bad){$("result").innerHTML=`<div class="out"><p class="err">${bad}</p></div>`;return;}
+  const s=law.solve[target], res=s.f(x), T=law.vars[target];
+  if(!isFinite(res)){$("result").innerHTML=`<div class="out"><p class="err">Ошибка: деление на ноль или корень из отрицательного числа. Проверьте данные.</p></div>`;return;}
+  const sym=s.e.replace(/@(\w+)@/g,(_,k)=>law.vars[k].t);
+  const sub=s.e.replace(/@(\w+)@/g,(_,k)=>val(x[k]));
+  const u=T.u.replace(/²/g,"^2").replace(/³/g,"^3");
+  $("result").innerHTML=`<div class="out"><div class="sheet">
+   <section class="given"><h3>Дано:</h3><ul>${given.map(g=>`<li>${g}</li>`).join("")}</ul></section>
+   <section class="find"><h3>Найти:</h3><div>$${T.t}$ — ?</div></section>
+   <section class="solution"><h3>Решение:</h3>
+     <p>Закон: $$${law.eq}$$</p>
+     <p>Выражаем $${T.t}$:</p>$$${T.t}=${sym}$$
+     <p>Подставляем:</p>$$${T.t}=${sub}=${tex(res)}\\text{ ${u.replace(/\^2/g,"}^2\\text{").replace(/\^3/g,"}^3\\text{")}}$$
+     <p class="answer">Ответ: $${T.t} = ${tex(res)}\\text{ ${T.u}}$</p>
+   </section></div></div>`;
+  renderMathInElement($("result"),{delimiters:[{left:"$$",right:"$$",display:true},{left:"$",right:"$",display:false}],throwOnError:false});
+}
+
+$("topic").onchange=fillLaws; $("law").onchange=pickLaw; $("go").onclick=solve;
+fillLaws();
+</script>
+</body>
+</html>
